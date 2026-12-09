@@ -111,7 +111,7 @@ async def test_bad_password_is_auth_error_and_breaker_stays_closed():
 async def test_other_4xx_raises_http_status_error_and_is_not_counted(make):
     _, src = make()
     with pytest.raises(httpx.HTTPStatusError):
-        await src.get("x^bogus=1")  # the mock answers 400 to the unsupported query term
+        await src._request("GET", params={"sysparm_query": "bogus=1"})  # mock answers 400
     assert src.breaker_snapshot()["consecutive_failures"] == 0
 
 
@@ -134,3 +134,25 @@ async def test_name_and_aclose_closes_owned_client(make):
     assert src.name == "servicenow"
     owned = ServiceNowSource("http://snow", USER, PASSWORD)
     await owned.aclose()
+
+
+@pytest.mark.parametrize("bad", ["INC0010001^active=true", "", "a b", "INC\n1", "x" * 41])
+async def test_get_rejects_malformed_number_without_any_request(bad):
+    app = create_app(USER, PASSWORD, seed=seed_at(1, T0))
+    seen = []
+
+    async def record(request):
+        seen.append(request)
+
+    client = httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="http://snow",
+                               event_hooks={"request": [record]})
+    src = ServiceNowSource("http://snow", USER, PASSWORD, retry_base_delay=0, client=client)
+    try:
+        with pytest.raises(ValueError):
+            await src.get(bad)
+        assert seen == []
+        assert src.breaker_snapshot()["consecutive_failures"] == 0
+        assert (await src.get("INC0010001")).number == "INC0010001"
+        assert len(seen) == 1
+    finally:
+        await src.aclose()

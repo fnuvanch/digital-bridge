@@ -1,6 +1,7 @@
 """ServiceNow Table API source: paged pulls, retries and a circuit breaker."""
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from typing import Any
 
@@ -12,6 +13,7 @@ from digital_bridge.sources.base import SyncPage
 
 TABLE = "/api/now/table/incident"
 _FIELDS = ",".join(SNOW_INCIDENT_FIELDS)
+_NUMBER = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 
 
 class ServiceNowAuthError(RuntimeError):
@@ -98,6 +100,9 @@ class ServiceNowSource:
         return SyncPage(incidents=incidents, next_cursor=next_cursor)
 
     async def get(self, number: str) -> Incident | None:
+        # The number is interpolated into an encoded query; reject anything that could add terms.
+        if not isinstance(number, str) or not _NUMBER.fullmatch(number):
+            raise ValueError(f"Invalid incident number: {number!r}")
         rows = await self._request(
             "GET",
             params={
