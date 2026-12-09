@@ -168,3 +168,43 @@ async def test_lifespan_without_run_loop_does_nothing(tmp_path):
     async with app.router.lifespan_context(app):
         assert not worker.started.is_set()
     assert source.closed == 0
+
+
+async def test_wrong_host_header_rejected(console):
+    c, _mock, _worker = console
+    assert (await c.get("/api/status", headers={"Host": "evil.example"})).status_code == 400
+    assert (await c.get("/api/status", headers={"Host": "localhost:8400"})).status_code == 200
+
+
+async def test_cross_site_origin_post_rejected(console):
+    c, _mock, worker = console
+    for origin in ("http://evil.example", "http://127.0.0.1:9999"):
+        r = await c.post("/api/sync", headers={"Origin": origin})
+        assert r.status_code == 403, origin
+    assert worker.last_report is None
+
+
+async def test_null_origin_post_rejected(console):
+    c, _mock, worker = console
+    assert (await c.post("/api/sync", headers={"Origin": "null"})).status_code == 403
+    assert worker.last_report is None
+
+
+async def test_same_origin_or_absent_origin_post_allowed(console):
+    c, _mock, _worker = console
+    assert (await c.post("/api/sync")).status_code == 200
+    assert (await c.post("/api/sync", headers={"Origin": "http://127.0.0.1"})).status_code == 200
+    assert (await c.post("/api/sync", headers={"Origin": "http://localhost"})).status_code == 200
+
+
+async def test_extra_allowed_host_for_bound_address(tmp_path):
+    snow = create_app(USER, PASSWORD, seed=[])
+    client = httpx.AsyncClient(transport=httpx.ASGITransport(snow), base_url="http://snow")
+    source = ServiceNowSource("http://snow", USER, PASSWORD, retry_base_delay=0, client=client)
+    store = BridgeStore(tmp_path / "b.db")
+    worker = SyncWorker(source, store, AuditLog(tmp_path / "a.jsonl"))
+    app = create_console_app(store, worker, source, 30.0, allowed_hosts=["127.0.0.1", "localhost", "10.0.0.5"])
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="http://10.0.0.5:8400") as c:
+        assert (await c.get("/api/status")).status_code == 200
+        assert (await c.post("/api/sync", headers={"Origin": "http://10.0.0.5:8400"})).status_code == 200
+    await source.aclose()

@@ -63,7 +63,8 @@ def reset_demo_db(env: Mapping[str, str], settings: Settings) -> bool:
 def warn_if_cleartext(instance_url: str) -> None:
     parts = urlsplit(instance_url)
     if parts.scheme == "http" and parts.hostname not in _LOOPBACK:
-        print(f"digital-bridge: WARNING: {instance_url} is plain http; basic-auth credentials "
+        where = parts.hostname + (f":{parts.port}" if parts.port else "")
+        print(f"digital-bridge: WARNING: {where} is plain http; basic-auth credentials "
               "would be sent in cleartext. Use https.", file=sys.stderr)
 
 

@@ -110,3 +110,10 @@ def test_cleartext_http_warning(capsys):
     for ok in ("https://snow.example.com", "http://127.0.0.1:8410", "http://localhost:1", "http://[::1]:2"):
         cli.warn_if_cleartext(ok)
     assert capsys.readouterr().err == ""
+
+
+def test_cleartext_warning_does_not_echo_credentials(capsys):
+    cli.warn_if_cleartext("http://user:secret@example.com:8080/path")
+    err = capsys.readouterr().err
+    assert "secret" not in err and "user" not in err
+    assert "example.com:8080" in err
