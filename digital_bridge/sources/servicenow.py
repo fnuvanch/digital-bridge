@@ -73,29 +73,51 @@ class ServiceNowSource:
             lambda: retry_with_backoff(once, base_delay=self._retry_base_delay)
         )
 
-    async def list_changed_since(self, cursor: datetime) -> SyncPage:
-        query = (
-            f"sys_updated_on>={format_snow_datetime(cursor)}"
-            "^ORDERBYsys_updated_on^ORDERBYsys_id"
+    async def _fetch(self, query: str) -> list[Incident]:
+        rows = await self._request(
+            "GET",
+            params={
+                "sysparm_query": query,
+                "sysparm_fields": _FIELDS,
+                "sysparm_display_value": "false",
+                "sysparm_exclude_reference_link": "true",
+                "sysparm_limit": self._page_size,
+            },
         )
-        incidents: list[Incident] = []
-        offset = 0
-        while True:
-            rows = await self._request(
-                "GET",
-                params={
-                    "sysparm_query": query,
-                    "sysparm_fields": _FIELDS,
-                    "sysparm_display_value": "false",
-                    "sysparm_exclude_reference_link": "true",
-                    "sysparm_limit": self._page_size,
-                    "sysparm_offset": offset,
-                },
-            )
-            incidents.extend(Incident.from_servicenow(row) for row in rows)
-            if len(rows) < self._page_size:
-                break
-            offset += self._page_size
+        return [Incident.from_servicenow(row) for row in rows]
+
+    async def list_changed_since(self, cursor: datetime) -> SyncPage:
+        """Keyset-paged pull ordered by (sys_updated_on, sys_id); no offsets.
+
+        Offsets shift when a row changes between requests and can lose rows, so each page
+        resumes from the last row seen: first the rest of its timestamp group, then later
+        timestamps. A row updated mid-sync may be seen twice; the newest copy wins.
+        """
+        order = "^ORDERBYsys_updated_on^ORDERBYsys_id"
+        by_id: dict[str, Incident] = {}
+
+        def collect(page: list[Incident]) -> None:
+            for incident in page:
+                seen = by_id.get(incident.sys_id)
+                if seen is None or incident.updated_at >= seen.updated_at:
+                    by_id[incident.sys_id] = incident
+
+        page = await self._fetch(f"sys_updated_on>={format_snow_datetime(cursor)}{order}")
+        collect(page)
+        while len(page) == self._page_size:
+            stamp = format_snow_datetime(page[-1].updated_at)
+            last_id = page[-1].sys_id
+            # Drain the remainder of the last row's timestamp group.
+            while len(page) == self._page_size:
+                page = await self._fetch(
+                    f"sys_updated_on={stamp}^sys_id>{last_id}^ORDERBYsys_id"
+                )
+                collect(page)
+                if page:
+                    last_id = page[-1].sys_id
+            page = await self._fetch(f"sys_updated_on>{stamp}{order}")
+            collect(page)
+        incidents = list(by_id.values())
         next_cursor = max((i.updated_at for i in incidents), default=None)
         return SyncPage(incidents=incidents, next_cursor=next_cursor)
 

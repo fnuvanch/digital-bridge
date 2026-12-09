@@ -156,3 +156,51 @@ async def test_get_rejects_malformed_number_without_any_request(bad):
         assert len(seen) == 1
     finally:
         await src.aclose()
+
+
+def hooked_source(app, on_request=None, on_response=None, page_size=50):
+    hooks = {"request": [on_request] if on_request else [], "response": [on_response] if on_response else []}
+    client = httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="http://snow", event_hooks=hooks)
+    return ServiceNowSource("http://snow", USER, PASSWORD, page_size=page_size, retry_base_delay=0, client=client)
+
+
+async def test_row_updated_mid_paging_not_lost():
+    seed = [{"short_description": f"r{i}", "sys_updated_on": stamp(T0 + timedelta(seconds=i))} for i in range(120)]
+    app = create_app(USER, PASSWORD, seed=seed)
+    original = {r["sys_id"] for r in app.state.snow.incidents.values()}
+    moved = {}
+    served = []
+
+    async def after_response(response):
+        served.append(1)
+        if len(served) == 1:  # page 1 was just served: touch one of its rows
+            await response.aread()
+            sys_id = response.json()["result"][10]["sys_id"]
+            moved["id"], moved["at"] = sys_id, T0 + timedelta(seconds=1000)
+            app.state.snow.incidents[sys_id]["sys_updated_on"] = stamp(moved["at"])
+
+    src = hooked_source(app, on_response=after_response)
+    try:
+        page = await src.list_changed_since(T0)
+    finally:
+        await src.aclose()
+    got = {i.sys_id: i for i in page.incidents}
+    assert set(got) == original and len(page.incidents) == 120
+    assert got[moved["id"]].updated_at == moved["at"]
+    assert page.next_cursor == moved["at"]
+
+
+async def test_no_request_uses_offset_and_group_is_drained_by_key():
+    app = create_app(USER, PASSWORD, seed=seed_at(75, T0))
+    queries = []
+
+    async def on_request(request):
+        assert "sysparm_offset" not in request.url.params
+        queries.append(request.url.params["sysparm_query"])
+
+    src = hooked_source(app, on_request=on_request)
+    try:
+        assert len((await src.list_changed_since(T0)).incidents) == 75
+    finally:
+        await src.aclose()
+    assert any("sys_id>" in q and f"sys_updated_on={stamp(T0)}" in q for q in queries)

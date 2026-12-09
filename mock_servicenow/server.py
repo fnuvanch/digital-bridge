@@ -110,6 +110,14 @@ def _parse_query(query: str | None) -> tuple[list[Callable[[dict], bool]], list[
         elif term.startswith("number=") and len(term) > len("number="):
             wanted = term[len("number="):]
             filters.append(lambda r, w=wanted: r.get("number") == w)
+        elif term.startswith("sys_id>") and not term.startswith("sys_id>=") and len(term) > len("sys_id>"):
+            floor = term[len("sys_id>"):]
+            filters.append(lambda r, f=floor: r.get("sys_id", "") > f)
+        elif term.startswith("sys_updated_on="):
+            raw = term[len("sys_updated_on="):]
+            if not _SNOW_DT.match(raw):
+                raise SnowError(400, f"Invalid datetime in query term: {term!r}")
+            filters.append(lambda r, v=raw: r.get("sys_updated_on") == v)
         elif term.startswith("sys_updated_on>"):
             inclusive = term.startswith("sys_updated_on>=")
             raw = term[len("sys_updated_on>=" if inclusive else "sys_updated_on>"):]

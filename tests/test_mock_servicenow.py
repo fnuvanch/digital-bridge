@@ -143,6 +143,20 @@ def test_number_equality_filter(three):
     assert three.get(TABLE, params={"sysparm_query": "number="}).status_code == 400
 
 
+def test_updated_on_equality_and_sys_id_greater_than(three, client, clock):
+    clock.now = T1
+    client.post(TABLE, json={"short_description": "d"})  # second row at T1
+    q = {"sysparm_query": f"sys_updated_on={snow(T1)}^ORDERBYsys_id", "sysparm_fields": "sys_id,short_description"}
+    both = client.get(TABLE, params=q).json()["result"]
+    assert sorted(r["short_description"] for r in both) == ["b", "d"]
+    first = both[0]["sys_id"]
+    q["sysparm_query"] = f"sys_updated_on={snow(T1)}^sys_id>{first}^ORDERBYsys_id"
+    assert [r["sys_id"] for r in client.get(TABLE, params=q).json()["result"]] == [both[1]["sys_id"]]
+    assert client.get(TABLE, params={"sysparm_query": "sys_updated_on=2026-12-08 9:00:00"}).status_code == 400
+    for bad in ("sys_id>", "sys_id>=abc"):
+        assert client.get(TABLE, params={"sysparm_query": bad}).status_code == 400
+
+
 def test_non_canonical_datetime_in_query_is_400(client):
     r = client.get(TABLE, params={"sysparm_query": "sys_updated_on>=2026-12-08 9:00:00"})
     assert r.status_code == 400  # not in SNOW_DT_FORMAT
