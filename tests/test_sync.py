@@ -86,16 +86,22 @@ async def test_failure_mid_paging_keeps_cursor(rig):
     app.state.snow.chaos.fail_after_requests = 1  # first page succeeds, second request fails
     r = await worker.run_once()
     assert r.error and r.error.startswith("TransientUpstreamError: ")
+    assert app.state.snow.chaos.hard_down is True  # the first page was served, then the mock flipped
     assert (r.fetched, r.inserted) == (0, 0)
     assert store.get_cursor("servicenow") == before
     assert store.list_incidents() == []
 
 
-async def test_restart_resumes_from_persisted_cursor(rig, tmp_path):
+async def test_restart_resumes_from_persisted_cursor(rig):
     _app, src, store, audit, worker = rig([row("a", NOW - timedelta(days=2))])
     assert (await worker.run_once()).inserted == 1
-    r = await SyncWorker(src, BridgeStore(store.db_path), audit, clock=lambda: NOW).run_once()
-    assert r.inserted == 0 and r.error is None and r.cursor == NOW - timedelta(days=2)
+    reopened = BridgeStore(store.db_path)
+    assert reopened.get_cursor("servicenow") == NOW - timedelta(days=2)
+    # lookback of 1 day would fetch nothing; only the persisted cursor refetches the boundary row
+    restarted = SyncWorker(src, reopened, audit, lookback_days=1, clock=lambda: NOW)
+    r = await restarted.run_once()
+    assert (r.fetched, r.unchanged, r.inserted, r.error) == (1, 1, 0, None)
+    assert r.cursor == NOW - timedelta(days=2)
 
 
 async def test_audit_lines_written(rig, capsys):
