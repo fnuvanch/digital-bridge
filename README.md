@@ -1,6 +1,6 @@
 # The Digital Bridge
 
-The Digital Bridge connects the systems where incidents are raised (ServiceNow first) to specialist modules that can investigate them. It pulls an incident, sends it to the right module, and writes what the module found back onto the ticket.
+The Digital Bridge connects the systems where incidents are raised (ServiceNow first) to specialist modules that can investigate them, starting with [ops-bridge-mcp](https://github.com/fnuvanch/ops-bridge-mcp). It pulls an incident, sends it to the right module, and writes what the module found back onto the ticket.
 
 **Status: phase 1 of 4.** This phase is the first half of that: pulling incidents from ServiceNow into a local SQLite store, and showing them in a small console. Routing to modules, write-back and the gateway are later phases and do not exist yet.
 
@@ -51,7 +51,7 @@ The drill starts real processes on free ports and prints one PASS or FAIL line p
 ## Phases
 
 1. **Source and sync** (this phase): the mock ServiceNow, the adapter, the sync worker, the store, and a console incident feed.
-2. **Modules and write-back:** the registry and MCP client, the router, ops-bridge triage, work-note write-back with de-duplication, and the outbox.
+2. **Modules and write-back:** the registry and MCP client, the router, [ops-bridge-mcp](https://github.com/fnuvanch/ops-bridge-mcp) triage, work-note write-back with de-duplication, and the outbox.
 3. **Gateway and approvals:** the gateway MCP server, roles, pass-through module tools, and the approval queue.
 4. **Real ServiceNow and the pitch:** a seed script for a real developer instance, the full README, a screenshot or GIF, and CI badges.
 
