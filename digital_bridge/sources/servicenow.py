@@ -105,7 +105,8 @@ class ServiceNowSource:
         page = await self._fetch(f"sys_updated_on>={format_snow_datetime(cursor)}{order}")
         collect(page)
         while len(page) == self._page_size:
-            stamp = format_snow_datetime(page[-1].updated_at)
+            last_stamp = page[-1].updated_at
+            stamp = format_snow_datetime(last_stamp)
             last_id = page[-1].sys_id
             # Drain the remainder of the last row's timestamp group.
             while len(page) == self._page_size:
@@ -114,9 +115,19 @@ class ServiceNowSource:
                 )
                 collect(page)
                 if page:
+                    if page[-1].sys_id <= last_id:
+                        raise TransientUpstreamError(
+                            "ServiceNow made no progress paging by sys_id "
+                            f"(page ended at {page[-1].sys_id!r}, not after {last_id!r})"
+                        )
                     last_id = page[-1].sys_id
             page = await self._fetch(f"sys_updated_on>{stamp}{order}")
             collect(page)
+            if page and page[-1].updated_at <= last_stamp:
+                raise TransientUpstreamError(
+                    "ServiceNow made no progress paging by timestamp "
+                    f"(page ended at {format_snow_datetime(page[-1].updated_at)}, not after {stamp})"
+                )
         incidents = list(by_id.values())
         next_cursor = max((i.updated_at for i in incidents), default=None)
         return SyncPage(incidents=incidents, next_cursor=next_cursor)

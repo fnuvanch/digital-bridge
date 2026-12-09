@@ -37,7 +37,7 @@ async def console(tmp_path):
     store = BridgeStore(tmp_path / "bridge.db")
     worker = SyncWorker(source, store, AuditLog(tmp_path / "audit.jsonl"), clock=lambda: NOW)
     app = create_console_app(store, worker, source, 30.0)
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="http://console") as c, \
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="http://127.0.0.1") as c, \
             httpx.AsyncClient(transport=httpx.ASGITransport(snow), base_url="http://snow",
                               auth=(USER, PASSWORD)) as mock:
         yield c, mock, worker

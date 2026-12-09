@@ -7,7 +7,7 @@ name = "digital-bridge"
 version = "0.1.0"
 description = "Pulls ServiceNow incidents into a local store."
 requires-python = ">=3.11"
-dependencies = ["fastapi", "uvicorn", "httpx", "pydantic"]
+dependencies = ["fastapi>=0.100", "uvicorn>=0.20", "httpx>=0.25", "pydantic>=2"]
 
 [project.optional-dependencies]
 dev = ["pytest", "pytest-asyncio"]

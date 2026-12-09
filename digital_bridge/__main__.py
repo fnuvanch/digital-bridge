@@ -9,12 +9,14 @@ import sys
 from collections.abc import Mapping
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import uvicorn
 
 from digital_bridge.audit import AuditLog
 from digital_bridge.config import ConfigError, Settings, load_settings
 from digital_bridge.console.app import create_console_app
+from digital_bridge.models import format_snow_datetime
 from digital_bridge.sources.servicenow import ServiceNowSource
 from digital_bridge.store import BridgeStore
 from digital_bridge.sync import SyncWorker
@@ -23,14 +25,15 @@ from mock_servicenow.server import create_app
 
 MOCK_HOST, MOCK_PORT = "127.0.0.1", 8410
 DEMO_DB_PATH = "data/bridge-demo.db"
-SNOW_FORMAT = "%Y-%m-%d %H:%M:%S"
+DEMO_AUDIT_PATH = "data/audit-demo.jsonl"
+_LOOPBACK = {"127.0.0.1", "localhost", "::1"}
 
 
 def dated_demo_incidents(now: datetime) -> list[dict]:
     """DEMO_INCIDENTS with ``sys_updated_on`` spread evenly over the last 48 hours."""
     n = len(DEMO_INCIDENTS)
     return [
-        {**item, "sys_updated_on": (now - timedelta(hours=48 * (k + 0.5) / n)).strftime(SNOW_FORMAT)}
+        {**item, "sys_updated_on": format_snow_datetime(now - timedelta(hours=48 * (k + 0.5) / n))}
         for k, item in enumerate(DEMO_INCIDENTS)
     ]
 
@@ -40,9 +43,28 @@ def build_demo(env: Mapping[str, str], mock_port: int = MOCK_PORT) -> tuple[Sett
     username, password = f"demo-{secrets.token_urlsafe(6)}", secrets.token_urlsafe(16)
     demo_env = {k: v for k, v in env.items() if not k.startswith("SNOW_")}
     demo_env.setdefault("BRIDGE_DB_PATH", DEMO_DB_PATH)
+    demo_env.setdefault("BRIDGE_AUDIT_PATH", DEMO_AUDIT_PATH)
     demo_env.update(SNOW_INSTANCE_URL=f"http://{MOCK_HOST}:{mock_port}",
                     SNOW_USERNAME=username, SNOW_PASSWORD=password)
     return load_settings(demo_env), username, password
+
+
+def reset_demo_db(env: Mapping[str, str], settings: Settings) -> bool:
+    """Start the demo from an empty store: each run's mock mints new sys_ids, so a kept store
+    would fill with duplicates. Only the built-in demo path is ever removed, never a user's."""
+    if env.get("BRIDGE_DB_PATH"):
+        return False
+    db = Path(settings.db_path)
+    for path in (db, db.with_name(db.name + "-wal"), db.with_name(db.name + "-shm")):
+        path.unlink(missing_ok=True)
+    return True
+
+
+def warn_if_cleartext(instance_url: str) -> None:
+    parts = urlsplit(instance_url)
+    if parts.scheme == "http" and parts.hostname not in _LOOPBACK:
+        print(f"digital-bridge: WARNING: {instance_url} is plain http; basic-auth credentials "
+              "would be sent in cleartext. Use https.", file=sys.stderr)
 
 
 async def serve(args: argparse.Namespace, settings: Settings, mock_app=None) -> None:
@@ -51,7 +73,8 @@ async def serve(args: argparse.Namespace, settings: Settings, mock_app=None) -> 
     store = BridgeStore(Path(settings.db_path))
     worker = SyncWorker(source, store, AuditLog(settings.audit_path),
                         lookback_days=settings.sync_lookback_days)
-    app = create_console_app(store, worker, source, settings.poll_interval_seconds, run_loop=True)
+    app = create_console_app(store, worker, source, settings.poll_interval_seconds, run_loop=True,
+                             allowed_hosts=["127.0.0.1", "localhost", args.host])
     console = uvicorn.Server(uvicorn.Config(app, host=args.host, port=args.port, log_level="warning"))
 
     mock = mock_task = None
@@ -94,6 +117,7 @@ def main(argv: list[str] | None = None, env: Mapping[str, str] | None = None) ->
     try:
         if args.with_mock:
             settings, username, password = build_demo(env, args.mock_port)
+            reset_demo_db(env, settings)
             mock_app = create_app(username, password, seed=dated_demo_incidents(datetime.now(timezone.utc)))
             print(f"digital-bridge: demo mock ServiceNow on {settings.snow_instance_url} "
                   f"(chaos: curl -u {username}:{password} -X POST -H 'content-type: application/json' "
@@ -104,6 +128,7 @@ def main(argv: list[str] | None = None, env: Mapping[str, str] | None = None) ->
         print(f"digital-bridge: {exc}", file=sys.stderr)
         raise SystemExit(2) from exc
 
+    warn_if_cleartext(settings.snow_instance_url)
     if args.host != "127.0.0.1":
         print(f"digital-bridge: WARNING: console on {args.host} has no authentication; "
               "anyone who can reach it can read incidents and trigger syncs.", file=sys.stderr)

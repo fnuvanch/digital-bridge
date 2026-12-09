@@ -18,7 +18,7 @@ python -m pip install -e ".[dev]"
 python -m digital_bridge serve --with-mock
 ```
 
-Open http://127.0.0.1:8400. `--with-mock` is the demo path: it starts a mock ServiceNow on 127.0.0.1:8410, seeded with 7 incidents, using random credentials generated on each run. The command prints a `curl` example on stderr for breaking the mock on purpose (for example `{"hard_down": true}` against `/admin/chaos`). The demo store is `data/bridge-demo.db`.
+Open http://127.0.0.1:8400. `--with-mock` is the demo path: it starts a mock ServiceNow on 127.0.0.1:8410, seeded with 7 incidents, using random credentials generated on each run. The command prints a `curl` example on stderr for breaking the mock on purpose (for example `{"hard_down": true}` against `/admin/chaos`). The demo store is `data/bridge-demo.db`, which is deleted and recreated on every run (the mock mints new incident ids each time, so keeping it would duplicate rows) unless you set `BRIDGE_DB_PATH`, in which case your file is never touched. Demo audit lines go to `data/audit-demo.jsonl` (kept across runs) unless `BRIDGE_AUDIT_PATH` is set.
 
 `--port` and `--mock-port` change the ports. Any `SNOW_*` variables in your environment are ignored in demo mode.
 
@@ -32,11 +32,11 @@ Leave out `--with-mock` and set these environment variables (names only; supply 
 
 Without all three, `python -m digital_bridge serve` exits with an error rather than guessing. There are no default credentials anywhere in the code. This path has not been run against a real instance yet; a personal developer instance is planned for phase 4.
 
-Optional settings: `BRIDGE_DB_PATH`, `BRIDGE_AUDIT_PATH`, `BRIDGE_POLL_INTERVAL_SECONDS`, `BRIDGE_SYNC_LOOKBACK_DAYS`, `BRIDGE_PAGE_SIZE`.
+Optional settings: `BRIDGE_DB_PATH`, `BRIDGE_AUDIT_PATH`, `BRIDGE_POLL_INTERVAL_SECONDS` (finite, at least 1), `BRIDGE_SYNC_LOOKBACK_DAYS` (0 to 365), `BRIDGE_PAGE_SIZE` (1 to 1000). Out-of-range values are rejected at startup. Whitespace around the `SNOW_*` values is stripped, and an `http://` instance URL on a non-loopback host prints a cleartext-credentials warning.
 
 ## Security notes
 
-- The console has **no authentication**. It binds to 127.0.0.1 by default and prints a warning if you choose another host. Do not expose it to a network.
+- The console has **no authentication**. It binds to 127.0.0.1 by default and prints a warning if you choose another host. Do not expose it to a network. Requests whose `Host` is not 127.0.0.1, localhost or the bound host get a 400, and a `POST` carrying a cross-site `Origin` header gets a 403.
 - Credentials come only from the environment. Audit lines (JSON, one per sync) go to stderr and `data/audit.jsonl`, and contain no credentials.
 
 ## Tests and the live drill

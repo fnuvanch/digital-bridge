@@ -1,6 +1,7 @@
 """Environment-only settings. Credentials have no defaults and fail closed."""
 from __future__ import annotations
 
+import math
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -44,18 +45,31 @@ def _parse(env: Mapping[str, str], name: str, cast, default):
         raise ConfigError(f"{name} is invalid: {raw!r}") from exc
 
 
+def _bounded(name: str, value, low, high, what: str):
+    if isinstance(value, float) and not math.isfinite(value):
+        raise ConfigError(f"{name} must be {what}, got {value!r}")
+    if not low <= value <= high:
+        raise ConfigError(f"{name} must be {what}, got {value!r}")
+    return value
+
+
 def load_settings(env: Mapping[str, str] = os.environ) -> Settings:
-    missing = [name for name in REQUIRED if not env.get(name)]
+    missing = [name for name in REQUIRED if not (env.get(name) or "").strip()]
     if missing:
         raise ConfigError("Missing required environment variables: " + ", ".join(missing))
     d = Settings("", "", "")
+    poll = _parse(env, "BRIDGE_POLL_INTERVAL_SECONDS", float, d.poll_interval_seconds)
+    lookback = _parse(env, "BRIDGE_SYNC_LOOKBACK_DAYS", int, d.sync_lookback_days)
+    page_size = _parse(env, "BRIDGE_PAGE_SIZE", int, d.page_size)
     return Settings(
-        snow_instance_url=env["SNOW_INSTANCE_URL"].rstrip("/"),
-        snow_username=env["SNOW_USERNAME"],
-        snow_password=env["SNOW_PASSWORD"],
+        snow_instance_url=env["SNOW_INSTANCE_URL"].strip().rstrip("/"),
+        snow_username=env["SNOW_USERNAME"].strip(),
+        snow_password=env["SNOW_PASSWORD"].strip(),
         db_path=_parse(env, "BRIDGE_DB_PATH", Path, d.db_path),
         audit_path=_parse(env, "BRIDGE_AUDIT_PATH", Path, d.audit_path),
-        poll_interval_seconds=_parse(env, "BRIDGE_POLL_INTERVAL_SECONDS", float, d.poll_interval_seconds),
-        sync_lookback_days=_parse(env, "BRIDGE_SYNC_LOOKBACK_DAYS", int, d.sync_lookback_days),
-        page_size=_parse(env, "BRIDGE_PAGE_SIZE", int, d.page_size),
+        poll_interval_seconds=_bounded("BRIDGE_POLL_INTERVAL_SECONDS", poll, 1.0, math.inf,
+                                       "a finite number >= 1"),
+        sync_lookback_days=_bounded("BRIDGE_SYNC_LOOKBACK_DAYS", lookback, 0, 365,
+                                    "an integer from 0 to 365"),
+        page_size=_bounded("BRIDGE_PAGE_SIZE", page_size, 1, 1000, "an integer from 1 to 1000"),
     )

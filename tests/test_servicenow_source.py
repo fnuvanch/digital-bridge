@@ -1,3 +1,5 @@
+import asyncio
+import re
 from datetime import datetime, timedelta, timezone
 
 import httpx
@@ -207,3 +209,33 @@ async def test_no_request_uses_offset_and_group_is_drained_by_key():
     finally:
         await src.aclose()
     assert any("sys_id>" in q and f"sys_updated_on={stamp(T0)}" in q for q in queries)
+
+
+def _stripping_source(rewrite, page_size=2):
+    """Source over a mock whose query is rewritten, simulating an instance that mis-evaluates it."""
+    seed = [{"short_description": f"r{i}", "sys_updated_on": stamp(T0)} for i in range(4)]
+    app = create_app(USER, PASSWORD, seed=seed)
+
+    async def mangle(request):
+        query = request.url.params["sysparm_query"]
+        request.url = request.url.copy_with(params={**dict(request.url.params), "sysparm_query": rewrite(query)})
+
+    return hooked_source(app, on_request=mangle, page_size=page_size)
+
+
+async def test_drain_raises_when_sys_id_keyset_makes_no_progress():
+    src = _stripping_source(lambda q: re.sub(r"\^sys_id>[^^]*", "", q))
+    try:
+        with pytest.raises(TransientUpstreamError, match="progress"):
+            await asyncio.wait_for(src.list_changed_since(T0 - timedelta(hours=1)), timeout=10)
+    finally:
+        await src.aclose()
+
+
+async def test_timestamp_paging_raises_when_stamp_does_not_advance():
+    src = _stripping_source(lambda q: q.replace("sys_updated_on>2", "sys_updated_on>=2"))
+    try:
+        with pytest.raises(TransientUpstreamError, match="progress"):
+            await asyncio.wait_for(src.list_changed_since(T0 - timedelta(hours=1)), timeout=10)
+    finally:
+        await src.aclose()
