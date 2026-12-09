@@ -72,9 +72,12 @@ async def test_empty_result_has_no_cursor(make):
 async def test_maps_fields_into_incident(make):
     _, src = make(DEMO_INCIDENTS)
     page = await src.list_changed_since(T0 - timedelta(days=3650))
-    first = page.incidents[0]
-    assert first.source == "servicenow" and first.assignment_group == "Plant Operations"
-    assert first.active is True and first.correlation_id
+    assert len(page.incidents) == len(DEMO_INCIDENTS)
+    plant = next(i for i in page.incidents if i.correlation_id == "INC-2026-0891")
+    assert plant.source == "servicenow" and plant.assignment_group == "Plant Operations"
+    assert plant.cmdb_ci == "AV-BLOWER-400HZ" and plant.priority == 1 and plant.active is True
+    it = next(i for i in page.incidents if i.assignment_group == "Network Operations")
+    assert it.correlation_id is None and it.cmdb_ci is None
 
 
 async def test_retries_through_two_429s(make):
