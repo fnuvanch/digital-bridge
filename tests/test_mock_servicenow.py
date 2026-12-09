@@ -298,3 +298,14 @@ def test_python_dash_m_fails_closed_without_env():
     proc = subprocess.run([sys.executable, "-m", "mock_servicenow", "--port", "8410"], env=env,
                           capture_output=True, text=True, timeout=30)
     assert proc.returncode != 0 and "MOCK_SNOW_PASSWORD" in proc.stderr
+
+
+def test_fail_after_requests_flips_to_hard_down(client):
+    client.post("/admin/chaos", json={"fail_after_requests": 2})
+    assert [client.get(TABLE).status_code for _ in range(4)] == [200, 200, 503, 503]
+    assert client.post("/admin/chaos", json={"reset": True}).status_code == 200
+    assert client.get(TABLE).status_code == 200
+
+
+def test_fail_after_requests_rejects_negative(client):
+    assert client.post("/admin/chaos", json={"fail_after_requests": -1}).status_code == 400

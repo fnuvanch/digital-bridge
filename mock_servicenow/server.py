@@ -39,6 +39,7 @@ class Chaos:
     fail_next_503: int = 0
     latency_ms: int = 0
     hard_down: bool = False
+    fail_after_requests: int | None = None  # table requests still allowed before hard_down
 
 
 @dataclass
@@ -171,6 +172,7 @@ class ChaosBody(BaseModel):
     fail_next_503: int | None = Field(default=None, ge=0)
     latency_ms: int | None = Field(default=None, ge=0)
     hard_down: bool | None = None
+    fail_after_requests: int | None = Field(default=None, ge=0)
     reset: bool = False
 
 
@@ -204,6 +206,12 @@ def create_app(username: str, password: str, seed: list[dict] | None = None,
 
     async def table_chaos(_: None = Depends(authenticate)) -> None:
         chaos = state.chaos
+        if chaos.fail_after_requests is not None:
+            if chaos.fail_after_requests <= 0:
+                chaos.fail_after_requests = None
+                chaos.hard_down = True
+            else:
+                chaos.fail_after_requests -= 1
         if chaos.hard_down:
             raise SnowError(503, "Service Unavailable")
         if chaos.latency_ms:
@@ -265,12 +273,13 @@ def create_app(username: str, password: str, seed: list[dict] | None = None,
     async def set_chaos(body: ChaosBody) -> dict:
         if body.reset:
             state.chaos = Chaos()
-        for name in ("fail_next_429", "fail_next_503", "latency_ms", "hard_down"):
+        for name in ("fail_next_429", "fail_next_503", "latency_ms", "hard_down",
+                     "fail_after_requests"):
             value = getattr(body, name)
             if value is not None:
                 setattr(state.chaos, name, value)
         return {"result": {k: str(v).lower() if isinstance(v, bool) else str(v)
-                           for k, v in vars(state.chaos).items()}}
+                           for k, v in vars(state.chaos).items() if v is not None}}
 
     for item in seed or []:
         state.insert(item, honour_timestamps=True)
