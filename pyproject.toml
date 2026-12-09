@@ -17,5 +17,8 @@ packages = ["digital_bridge", "mock_servicenow"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 pythonpath = ["."]
 testpaths = ["tests"]
+# Starlette nags to switch TestClient to httpx2; adding a dependency is out of scope.
+filterwarnings = ["ignore:Using `httpx` with `starlette.testclient` is deprecated"]
