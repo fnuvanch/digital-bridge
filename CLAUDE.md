@@ -1,0 +1,4 @@
+- Install dependencies with `python -m pip install -e ".[dev]"` before running tests.
+- Run `python -m pytest`, then `python scripts/verify_live_stack.py` (the live drill: real mock ServiceNow and console processes on free ports; needs no `SNOW_*` variables).
+- Never add default or hard-coded ServiceNow credentials or signing secrets. `SNOW_INSTANCE_URL`, `SNOW_USERNAME` and `SNOW_PASSWORD` come from the environment only, and missing values must fail closed. The demo mock uses random per-run credentials.
+- The console has no authentication and must stay bound to 127.0.0.1.

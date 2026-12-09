@@ -35,12 +35,12 @@ def dated_demo_incidents(now: datetime) -> list[dict]:
     ]
 
 
-def build_demo(env: Mapping[str, str]) -> tuple[Settings, str, str]:
+def build_demo(env: Mapping[str, str], mock_port: int = MOCK_PORT) -> tuple[Settings, str, str]:
     """Settings pointing at the embedded mock, plus its random credentials."""
     username, password = f"demo-{secrets.token_urlsafe(6)}", secrets.token_urlsafe(16)
     demo_env = {k: v for k, v in env.items() if not k.startswith("SNOW_")}
     demo_env.setdefault("BRIDGE_DB_PATH", DEMO_DB_PATH)
-    demo_env.update(SNOW_INSTANCE_URL=f"http://{MOCK_HOST}:{MOCK_PORT}",
+    demo_env.update(SNOW_INSTANCE_URL=f"http://{MOCK_HOST}:{mock_port}",
                     SNOW_USERNAME=username, SNOW_PASSWORD=password)
     return load_settings(demo_env), username, password
 
@@ -57,7 +57,7 @@ async def serve(args: argparse.Namespace, settings: Settings, mock_app=None) -> 
     mock = mock_task = None
     try:
         if mock_app is not None:
-            mock = uvicorn.Server(uvicorn.Config(mock_app, host=MOCK_HOST, port=MOCK_PORT,
+            mock = uvicorn.Server(uvicorn.Config(mock_app, host=MOCK_HOST, port=args.mock_port,
                                                  log_level="warning"))
             mock_task = asyncio.create_task(mock.serve())
             while not mock.started and not mock_task.done():  # first sync must find the mock listening
@@ -85,13 +85,15 @@ def main(argv: list[str] | None = None, env: Mapping[str, str] | None = None) ->
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8400)
     p.add_argument("--with-mock", action="store_true",
-                   help=f"also run a seeded mock ServiceNow on {MOCK_HOST}:{MOCK_PORT}")
+                   help=f"also run a seeded mock ServiceNow on {MOCK_HOST}:--mock-port")
+    p.add_argument("--mock-port", type=int, default=MOCK_PORT,
+                   help=f"port for the embedded mock (default {MOCK_PORT})")
     args = parser.parse_args(argv)
 
     mock_app = None
     try:
         if args.with_mock:
-            settings, username, password = build_demo(env)
+            settings, username, password = build_demo(env, args.mock_port)
             mock_app = create_app(username, password, seed=dated_demo_incidents(datetime.now(timezone.utc)))
             print(f"digital-bridge: demo mock ServiceNow on {settings.snow_instance_url} "
                   f"(chaos: curl -u {username}:{password} -X POST -H 'content-type: application/json' "
