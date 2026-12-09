@@ -107,6 +107,9 @@ def _parse_query(query: str | None) -> tuple[list[Callable[[dict], bool]], list[
             order.append(name)
         elif term == "active=true":
             filters.append(lambda r: r.get("active") == "true")
+        elif term.startswith("number=") and len(term) > len("number="):
+            wanted = term[len("number="):]
+            filters.append(lambda r, w=wanted: r.get("number") == w)
         elif term.startswith("sys_updated_on>"):
             inclusive = term.startswith("sys_updated_on>=")
             raw = term[len("sys_updated_on>=" if inclusive else "sys_updated_on>"):]

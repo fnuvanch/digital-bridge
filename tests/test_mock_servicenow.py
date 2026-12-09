@@ -136,6 +136,13 @@ def test_strict_greater_than_and_orderby_tiebreak(client, clock):
     assert first_two == sorted(first_two) and ids[2]["sys_id"] not in first_two
 
 
+def test_number_equality_filter(three):
+    q = {"sysparm_query": "number=INC0010002", "sysparm_fields": "number,short_description"}
+    assert three.get(TABLE, params=q).json()["result"] == [{"number": "INC0010002", "short_description": "b"}]
+    assert three.get(TABLE, params={"sysparm_query": "number=INC9999999"}).json()["result"] == []
+    assert three.get(TABLE, params={"sysparm_query": "number="}).status_code == 400
+
+
 def test_non_canonical_datetime_in_query_is_400(client):
     r = client.get(TABLE, params={"sysparm_query": "sys_updated_on>=2026-12-08 9:00:00"})
     assert r.status_code == 400  # not in SNOW_DT_FORMAT

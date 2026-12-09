@@ -1,0 +1,119 @@
+"""ServiceNow Table API source: paged pulls, retries and a circuit breaker."""
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+
+import httpx
+
+from digital_bridge.models import SNOW_INCIDENT_FIELDS, Incident, format_snow_datetime
+from digital_bridge.resilience import CircuitBreaker, TransientUpstreamError, retry_with_backoff
+from digital_bridge.sources.base import SyncPage
+
+TABLE = "/api/now/table/incident"
+_FIELDS = ",".join(SNOW_INCIDENT_FIELDS)
+
+
+class ServiceNowAuthError(RuntimeError):
+    """ServiceNow rejected the credentials (HTTP 401/403). Not retried, not a breaker failure."""
+
+
+class ServiceNowSource:
+    name = "servicenow"
+
+    def __init__(
+        self,
+        base_url: str,
+        username: str,
+        password: str,
+        *,
+        page_size: int = 50,
+        timeout_seconds: float = 3.0,
+        retry_base_delay: float = 0.2,
+        client: httpx.AsyncClient | None = None,
+        breaker: CircuitBreaker | None = None,
+    ) -> None:
+        self._auth = (username, password)
+        self._page_size = page_size
+        self._retry_base_delay = retry_base_delay
+        self._owns_client = client is None
+        self._client = client or httpx.AsyncClient(
+            base_url=base_url, auth=self._auth, timeout=timeout_seconds
+        )
+        self._breaker = breaker or CircuitBreaker("servicenow")
+
+    async def aclose(self) -> None:
+        if self._owns_client:
+            await self._client.aclose()
+
+    def breaker_snapshot(self) -> dict:
+        return self._breaker.snapshot()
+
+    async def _request(self, method: str, **kwargs: Any) -> list[dict[str, str]] | dict[str, str]:
+        """One logical call: retried on transient errors, all inside a single breaker call."""
+
+        async def once() -> Any:
+            try:
+                response = await self._client.request(method, TABLE, auth=self._auth, **kwargs)
+            except httpx.TimeoutException as exc:
+                raise TransientUpstreamError(f"ServiceNow timed out: {exc!r}") from exc
+            except httpx.TransportError as exc:
+                raise TransientUpstreamError(f"ServiceNow unreachable: {exc!r}") from exc
+            status = response.status_code
+            if status == 429 or status >= 500:
+                raise TransientUpstreamError(f"ServiceNow returned HTTP {status}")
+            if status in (401, 403):
+                raise ServiceNowAuthError(f"ServiceNow rejected the credentials (HTTP {status})")
+            response.raise_for_status()
+            return response.json()["result"]
+
+        return await self._breaker.call(
+            lambda: retry_with_backoff(once, base_delay=self._retry_base_delay)
+        )
+
+    async def list_changed_since(self, cursor: datetime) -> SyncPage:
+        query = (
+            f"sys_updated_on>={format_snow_datetime(cursor)}"
+            "^ORDERBYsys_updated_on^ORDERBYsys_id"
+        )
+        incidents: list[Incident] = []
+        offset = 0
+        while True:
+            rows = await self._request(
+                "GET",
+                params={
+                    "sysparm_query": query,
+                    "sysparm_fields": _FIELDS,
+                    "sysparm_display_value": "false",
+                    "sysparm_exclude_reference_link": "true",
+                    "sysparm_limit": self._page_size,
+                    "sysparm_offset": offset,
+                },
+            )
+            incidents.extend(Incident.from_servicenow(row) for row in rows)
+            if len(rows) < self._page_size:
+                break
+            offset += self._page_size
+        next_cursor = max((i.updated_at for i in incidents), default=None)
+        return SyncPage(incidents=incidents, next_cursor=next_cursor)
+
+    async def get(self, number: str) -> Incident | None:
+        rows = await self._request(
+            "GET",
+            params={
+                "sysparm_query": f"number={number}",
+                "sysparm_fields": _FIELDS,
+                "sysparm_display_value": "false",
+                "sysparm_exclude_reference_link": "true",
+                "sysparm_limit": 1,
+            },
+        )
+        return Incident.from_servicenow(rows[0]) if rows else None
+
+    async def create(self, fields: dict[str, str]) -> Incident:
+        record = await self._request("POST", json=fields)
+        # POST returns reference fields as bare sys_ids; re-read by number for the dot-walked names.
+        created = await self.get(record["number"])
+        if created is None:
+            raise RuntimeError(f"Created incident {record['number']} could not be read back")
+        return created
