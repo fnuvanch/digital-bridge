@@ -1,3 +1,4 @@
+import asyncio
 import os
 import re
 import subprocess
@@ -110,3 +111,60 @@ def test_serve_without_env_exits_2(tmp_path):
                           timeout=30)
     assert proc.returncode == 2
     assert "SNOW_INSTANCE_URL" in proc.stderr
+
+
+class FakeSource:
+    name = "fake"
+
+    def __init__(self):
+        self.closed = 0
+
+    def breaker_snapshot(self):
+        return {"state": "CLOSED"}
+
+    async def aclose(self):
+        self.closed += 1
+
+
+class FakeWorker:
+    last_report = None
+
+    def __init__(self, on_stop=None):
+        self.started = asyncio.Event()
+        self.finished = False
+        self.interval = None
+        self._on_stop = on_stop
+
+    async def run_forever(self, interval, stop):
+        self.interval = interval
+        self.started.set()
+        await stop.wait()
+        if self._on_stop:
+            raise self._on_stop
+        self.finished = True
+
+
+async def test_lifespan_runs_loop_and_stops_cleanly(tmp_path):
+    worker, source = FakeWorker(), FakeSource()
+    app = create_console_app(BridgeStore(tmp_path / "b.db"), worker, source, 7.0, run_loop=True)
+    async with app.router.lifespan_context(app):
+        await asyncio.wait_for(worker.started.wait(), 1)
+        assert worker.interval == 7.0 and not worker.finished and source.closed == 0
+    assert worker.finished and source.closed == 1
+
+
+async def test_lifespan_closes_source_when_loop_raises(tmp_path):
+    worker, source = FakeWorker(on_stop=RuntimeError("boom")), FakeSource()
+    app = create_console_app(BridgeStore(tmp_path / "b.db"), worker, source, 1.0, run_loop=True)
+    with pytest.raises(RuntimeError, match="boom"):
+        async with app.router.lifespan_context(app):
+            await asyncio.wait_for(worker.started.wait(), 1)
+    assert source.closed == 1
+
+
+async def test_lifespan_without_run_loop_does_nothing(tmp_path):
+    worker, source = FakeWorker(), FakeSource()
+    app = create_console_app(BridgeStore(tmp_path / "b.db"), worker, source, 1.0)
+    async with app.router.lifespan_context(app):
+        assert not worker.started.is_set()
+    assert source.closed == 0

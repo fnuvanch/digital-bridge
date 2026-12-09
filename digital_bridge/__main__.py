@@ -55,22 +55,26 @@ async def serve(args: argparse.Namespace, settings: Settings, mock_app=None) -> 
     console = uvicorn.Server(uvicorn.Config(app, host=args.host, port=args.port, log_level="warning"))
 
     mock = mock_task = None
-    if mock_app is not None:
-        mock = uvicorn.Server(uvicorn.Config(mock_app, host=MOCK_HOST, port=MOCK_PORT,
-                                             log_level="warning"))
-        mock_task = asyncio.create_task(mock.serve())
-        while not mock.started and not mock_task.done():  # first sync must find the mock listening
-            await asyncio.sleep(0.05)
-        if mock_task.done():
-            await mock_task  # surfaces a bind failure
-            return
-    print(f"digital-bridge: console on http://{args.host}:{args.port}", file=sys.stderr)
     try:
-        await console.serve()
+        if mock_app is not None:
+            mock = uvicorn.Server(uvicorn.Config(mock_app, host=MOCK_HOST, port=MOCK_PORT,
+                                                 log_level="warning"))
+            mock_task = asyncio.create_task(mock.serve())
+            while not mock.started and not mock_task.done():  # first sync must find the mock listening
+                await asyncio.sleep(0.05)
+            if mock_task.done():
+                await mock_task  # surfaces a bind failure
+                return
+        print(f"digital-bridge: console on http://{args.host}:{args.port}", file=sys.stderr)
+        try:
+            await console.serve()
+        finally:
+            if mock is not None:
+                mock.should_exit = True
+                await mock_task
     finally:
-        if mock is not None:
-            mock.should_exit = True
-            await mock_task
+        # The console lifespan closes the source when it ran; aclose is safe to repeat.
+        await source.aclose()
 
 
 def main(argv: list[str] | None = None, env: Mapping[str, str] | None = None) -> None:

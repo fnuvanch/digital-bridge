@@ -34,8 +34,10 @@ def create_console_app(store: BridgeStore, worker: SyncWorker, source: IncidentS
             yield
         finally:
             stop.set()
-            await task
-            await source.aclose()
+            try:
+                await task
+            finally:
+                await source.aclose()
 
     app = FastAPI(title="Digital Bridge Console", docs_url=None, redoc_url=None,
                   openapi_url=None, lifespan=lifespan)
