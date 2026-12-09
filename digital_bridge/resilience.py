@@ -51,6 +51,9 @@ class CircuitBreaker:
         self._failures = 0
         self._opened_at = 0.0
         self._trial_in_flight = False
+        # Bumped on every state transition so a call that started before a transition
+        # (e.g. a slow CLOSED-era call) cannot overwrite the newer state when it finishes.
+        self._generation = 0
 
     def _retry_after(self) -> float:
         return max(0.0, self.reset_timeout_seconds - (self._clock() - self._opened_at))
@@ -59,6 +62,7 @@ class CircuitBreaker:
     def state(self) -> State:
         if self._state == "OPEN" and self._retry_after() <= 0.0:
             self._state = "HALF_OPEN"
+            self._generation += 1
             self._trial_in_flight = False
         return self._state
 
@@ -74,32 +78,43 @@ class CircuitBreaker:
     def _open(self) -> None:
         self._state = "OPEN"
         self._opened_at = self._clock()
+        self._generation += 1
 
     async def call(self, fn: Callable[[], Awaitable[T]]) -> T:
         state = self.state
         if state == "OPEN":
             raise CircuitBreakerOpenError(self.name, self._retry_after())
-        if state == "HALF_OPEN":
+        is_trial = state == "HALF_OPEN"
+        if is_trial:
             if self._trial_in_flight:
                 raise CircuitBreakerOpenError(self.name, 0.0)
             self._trial_in_flight = True
+        generation = self._generation
 
         try:
             result = await fn()
         except _COUNTED:
-            self._trial_in_flight = False
-            self._failures += 1
-            if self._state == "HALF_OPEN" or self._failures >= self.failure_threshold:
-                self._open()
+            if is_trial:
+                self._trial_in_flight = False
+            if generation == self._generation:
+                self._failures += 1
+                if is_trial or self._failures >= self.failure_threshold:
+                    self._open()
             raise
         except BaseException:
-            # Not an upstream-health signal (includes cancellation): free the trial slot only.
-            self._trial_in_flight = False
+            # Not an upstream-health signal (includes cancellation): only the trial
+            # call frees the trial slot; state and failure count are untouched.
+            if is_trial:
+                self._trial_in_flight = False
             raise
 
-        self._trial_in_flight = False
-        self._failures = 0
-        self._state = "CLOSED"
+        if is_trial:
+            self._trial_in_flight = False
+        if generation == self._generation:
+            self._failures = 0
+            if self._state != "CLOSED":
+                self._state = "CLOSED"
+                self._generation += 1
         return result
 
 

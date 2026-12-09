@@ -177,3 +177,115 @@ async def test_retry_does_not_retry_other_exceptions(monkeypatch):
     with pytest.raises(ValueError):
         await retry_with_backoff(bad)
     assert calls == 1
+
+
+# --- ownership of the trial slot / stale calls (fix round 1) ---
+
+
+class Gated:
+    """Fake upstream call that blocks until released, then raises or returns."""
+
+    def __init__(self, exc: BaseException | None = None) -> None:
+        self.started = asyncio.Event()
+        self.release = asyncio.Event()
+        self.exc = exc
+
+    async def __call__(self) -> str:
+        self.started.set()
+        await self.release.wait()
+        if self.exc is not None:
+            raise self.exc
+        return "late"
+
+
+async def _half_open(clock: FakeClock) -> CircuitBreaker:
+    breaker = CircuitBreaker("snow", reset_timeout_seconds=15.0, clock=clock)
+    await _trip(breaker)
+    clock.now += 15
+    assert breaker.state == "HALF_OPEN"
+    return breaker
+
+
+async def test_stale_non_counted_error_does_not_free_trial_slot():
+    clock = FakeClock()
+    breaker = CircuitBreaker("snow", failure_threshold=2, reset_timeout_seconds=15.0, clock=clock)
+    stale = Gated(ValueError("late"))
+    stale_task = asyncio.create_task(breaker.call(stale))
+    await stale.started.wait()  # started while CLOSED
+    await _trip(breaker)
+    clock.now += 15
+    trial = Gated()
+    trial_task = asyncio.create_task(breaker.call(trial))
+    await trial.started.wait()  # the real HALF_OPEN trial
+
+    stale.release.set()
+    with pytest.raises(ValueError):
+        await stale_task
+    with pytest.raises(CircuitBreakerOpenError):
+        await breaker.call(_ok)  # slot still taken
+
+    trial.release.set()
+    assert await trial_task == "late"
+    assert breaker.state == "CLOSED"
+
+
+async def test_stale_success_does_not_close_open_breaker():
+    breaker = CircuitBreaker("snow")
+    stale = Gated()
+    stale_task = asyncio.create_task(breaker.call(stale))
+    await stale.started.wait()
+    await _trip(breaker)
+    assert breaker.state == "OPEN"
+    stale.release.set()
+    assert await stale_task == "late"
+    assert breaker.state == "OPEN"
+    assert breaker.snapshot()["consecutive_failures"] == 3
+
+
+async def test_stale_counted_failure_does_not_extend_open_window():
+    clock = FakeClock()
+    breaker = CircuitBreaker("snow", reset_timeout_seconds=15.0, clock=clock)
+    stale = Gated(TransientUpstreamError("late"))
+    stale_task = asyncio.create_task(breaker.call(stale))
+    await stale.started.wait()
+    await _trip(breaker)
+    clock.now += 5
+    stale.release.set()
+    with pytest.raises(TransientUpstreamError):
+        await stale_task
+    assert breaker.snapshot()["retry_after_seconds"] == pytest.approx(10.0)
+
+
+async def test_non_counted_error_keeps_failure_count():
+    breaker = CircuitBreaker("snow")
+    for _ in range(2):
+        with pytest.raises(TransientUpstreamError):
+            await breaker.call(_fail)
+
+    async def bad() -> None:
+        raise ValueError("x")
+
+    with pytest.raises(ValueError):
+        await breaker.call(bad)
+    assert breaker.snapshot()["consecutive_failures"] == 2
+    assert breaker.state == "CLOSED"
+
+
+async def test_non_counted_error_in_trial_stays_half_open_and_readmits():
+    clock = FakeClock()
+    breaker = await _half_open(clock)
+
+    async def bad() -> None:
+        raise ValueError("x")
+
+    with pytest.raises(ValueError):
+        await breaker.call(bad)
+    assert breaker.state == "HALF_OPEN"
+    trial = Gated()
+    task = asyncio.create_task(breaker.call(trial))
+    await trial.started.wait()  # admitted as the new trial
+    with pytest.raises(CircuitBreakerOpenError):
+        await breaker.call(_ok)
+    trial.release.set()
+    await task
+    assert breaker.state == "CLOSED"
