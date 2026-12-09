@@ -85,7 +85,7 @@ def main(argv: list[str] | None = None, env: Mapping[str, str] | None = None) ->
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8400)
     p.add_argument("--with-mock", action="store_true",
-                   help=f"also run a seeded mock ServiceNow on {MOCK_HOST}:--mock-port")
+                   help=f"also run a seeded mock ServiceNow on {MOCK_HOST} (see --mock-port)")
     p.add_argument("--mock-port", type=int, default=MOCK_PORT,
                    help=f"port for the embedded mock (default {MOCK_PORT})")
     args = parser.parse_args(argv)

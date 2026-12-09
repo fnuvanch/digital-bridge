@@ -46,7 +46,7 @@ python -m pytest
 python scripts/verify_live_stack.py
 ```
 
-The drill starts real processes on free ports and prints one PASS or FAIL line per step: seed the mock, first sync (7 inserted), second sync (0 inserted), a PATCHed incident (1 updated), an outage (breaker opens, stored cursor unchanged), recovery (breaker closes), and the console showing the 7 incidents. It needs no ServiceNow instance. CI runs both commands on Python 3.11 and 3.12.
+The drill starts real processes on free ports and prints one PASS or FAIL line per step: check the mock's 7 seeded incidents, first sync (7 inserted), second sync (0 inserted), a PATCHed incident (1 updated), an outage (breaker opens, stored cursor unchanged), recovery (breaker closes), and the console showing the 7 incidents. It needs no ServiceNow instance. CI runs both commands on Python 3.11 and 3.12.
 
 ## Phases
 

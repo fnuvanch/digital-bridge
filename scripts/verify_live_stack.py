@@ -1,7 +1,7 @@
 """Live drill: real mock-ServiceNow and console processes, real HTTP, a real SQLite file.
 
 Steps (one PASS/FAIL line each; exit code 1 if any FAIL):
-  1. seed       start the mock on a free port; `python -m mock_servicenow` seeds the 7 demo incidents itself
+  1. seed check start the mock on a free port; `python -m mock_servicenow` seeds the 7 demo incidents itself
   2. first sync run a SyncWorker against a temp db: 7 inserted
   3. re-sync    run again: 0 inserted
   4. update     PATCH one incident on the mock: next sync reports 1 updated
@@ -19,6 +19,7 @@ import contextlib
 import io
 import os
 import secrets
+import signal
 import socket
 import subprocess
 import sys
@@ -128,10 +129,12 @@ async def drill_sync(tmp: Path) -> None:
                 rows = (await admin.get("/api/now/table/incident",
                                         params={"sysparm_fields": "number"})).json()["result"]
                 created = [await source.get(row["number"]) for row in rows]
-                report("seed", len(created) == len(DEMO_INCIDENTS) == 7 and all(created),
-                       f"{len(created)} demo incidents on {base}")
+                wanted = {item.get("correlation_id") or None for item in DEMO_INCIDENTS}
+                got = {i.correlation_id or None for i in created if i}
+                report("seed check", len(created) == 7 and got == wanted,
+                       f"{len(created)} incidents on {base}, correlation ids match DEMO_INCIDENTS: {got == wanted}")
             except Exception as exc:
-                report("seed", False, repr(exc))
+                report("seed check", False, repr(exc))
                 return
 
             # 2. first sync
@@ -220,5 +223,14 @@ async def main() -> int:
     return 1 if FAILURES else 0
 
 
+def _on_sigterm(signum, frame):
+    raise KeyboardInterrupt  # unwinds through the `finally` blocks that kill the children
+
+
 if __name__ == "__main__":
-    sys.exit(asyncio.run(main()))
+    signal.signal(signal.SIGTERM, _on_sigterm)
+    try:
+        sys.exit(asyncio.run(main()))
+    except KeyboardInterrupt:
+        print("\nFAIL: interrupted", file=sys.stderr)
+        sys.exit(130)
