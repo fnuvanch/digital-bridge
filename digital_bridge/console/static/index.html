@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Digital Bridge</title>
+  <link rel="stylesheet" href="/static/console.css">
+</head>
+<body>
+  <header class="strip">
+    <div class="brand">
+      <span class="brand-name">Digital Bridge</span>
+      <span class="brand-sub">ServiceNow incident feed</span>
+    </div>
+    <ul class="lamps" aria-label="Sync status">
+      <li class="lamp" id="lamp-sync" data-state="idle"><span class="dot"></span><span class="lamp-name">Last sync</span><span class="lamp-val" id="sync-time">never</span></li>
+      <li class="lamp" id="lamp-counts"><span class="lamp-name">Fetched</span><span class="lamp-val" id="sync-counts">-</span></li>
+      <li class="lamp" id="lamp-breaker" data-state="idle"><span class="dot"></span><span class="lamp-name">Breaker</span><span class="lamp-val" id="breaker-state">-</span></li>
+    </ul>
+    <button type="button" id="sync-now" class="primary">Sync now</button>
+  </header>
+
+  <div id="error-banner" class="banner" role="alert" hidden></div>
+
+  <main class="work">
+    <div class="table-head">
+      <h1 class="panel-title">Incidents <span id="count" class="count"></span></h1>
+      <p class="hint" id="poll-hint"></p>
+    </div>
+    <table class="incidents">
+      <thead>
+        <tr>
+          <th>Number</th><th>Priority</th><th>State</th><th>Description</th>
+          <th>Assignment group</th><th>Plant link</th><th>Pipeline</th>
+        </tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <p id="empty" class="empty" hidden>No incidents yet. They appear after the first sync.</p>
+  </main>
+  <script src="/static/console.js"></script>
+</body>
+</html>

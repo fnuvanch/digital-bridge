@@ -1,0 +1,112 @@
+import os
+import re
+import subprocess
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import httpx
+import pytest
+
+from digital_bridge.audit import AuditLog
+from digital_bridge.console.app import create_console_app
+from digital_bridge.sources.servicenow import ServiceNowSource
+from digital_bridge.store import BridgeStore
+from digital_bridge.sync import SyncWorker
+from mock_servicenow.server import create_app
+
+USER, PASSWORD = "t-user", "t-pass"
+NOW = datetime(2026, 12, 8, 9, 0, 0, tzinfo=timezone.utc)
+REPO = Path(__file__).resolve().parent.parent
+
+
+def row(label, hours_ago):
+    when = NOW - timedelta(hours=hours_ago)
+    return {"short_description": label, "sys_updated_on": when.strftime("%Y-%m-%d %H:%M:%S"),
+            "correlation_id": f"INC-{label}"}
+
+
+@pytest.fixture
+async def console(tmp_path):
+    """Console app over a real source wired to the mock; returns (client, mock_client, worker)."""
+    snow = create_app(USER, PASSWORD, seed=[row("a", 5), row("b", 3), row("c", 1)],
+                      clock=lambda: NOW)
+    src_client = httpx.AsyncClient(transport=httpx.ASGITransport(snow), base_url="http://snow")
+    source = ServiceNowSource("http://snow", USER, PASSWORD, retry_base_delay=0, client=src_client)
+    store = BridgeStore(tmp_path / "bridge.db")
+    worker = SyncWorker(source, store, AuditLog(tmp_path / "audit.jsonl"), clock=lambda: NOW)
+    app = create_console_app(store, worker, source, 30.0)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="http://console") as c, \
+            httpx.AsyncClient(transport=httpx.ASGITransport(snow), base_url="http://snow",
+                              auth=(USER, PASSWORD)) as mock:
+        yield c, mock, worker
+    await source.aclose()
+
+
+async def test_incidents_endpoint_lists_synced(console):
+    c, _mock, worker = console
+    assert (await c.get("/api/incidents")).json() == []
+    await worker.run_once()
+    resp = await c.get("/api/incidents", params={"limit": 2})
+    assert resp.status_code == 200
+    rows = resp.json()
+    assert [r["short_description"] for r in rows] == ["c", "b"]
+    assert rows[0]["pipeline_status"] and rows[0]["correlation_id"] == "INC-c"
+    assert isinstance(rows[0]["updated_at"], str) and rows[0]["state_label"] == "New"
+
+
+async def test_sync_endpoint_runs_worker(console):
+    c, _mock, worker = console
+    resp = await c.post("/api/sync")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert (body["inserted"], body["error"]) == (3, None)
+    assert body["started_at"] == NOW.isoformat()
+    assert worker.last_report is not None
+    assert len((await c.get("/api/incidents")).json()) == 3
+
+
+async def test_status_reports_breaker_and_last_sync(console):
+    c, _mock, worker = console
+    before = (await c.get("/api/status")).json()
+    assert before["last_sync"] is None and before["poll_interval_seconds"] == 30.0
+    assert before["source"] == "servicenow" and before["breaker"]["state"] == "CLOSED"
+    await worker.run_once()
+    after = (await c.get("/api/status")).json()
+    assert after["last_sync"]["inserted"] == 3 and after["last_sync"]["error"] is None
+    assert after["breaker"]["state"] == "CLOSED"
+
+
+async def test_console_survives_servicenow_down(console):
+    c, mock, _worker = console
+    await c.post("/api/sync")
+    assert (await mock.post("/admin/chaos", json={"hard_down": True})).status_code == 200
+    for _ in range(4):
+        assert (await c.post("/api/sync")).status_code == 200
+    incidents = await c.get("/api/incidents")
+    assert incidents.status_code == 200 and len(incidents.json()) == 3
+    status = await c.get("/api/status")
+    assert status.status_code == 200
+    body = status.json()
+    assert body["breaker"]["state"] == "OPEN"
+    assert body["last_sync"]["error"]
+
+
+async def test_index_has_no_external_assets(console):
+    c, _mock, _worker = console
+    resp = await c.get("/")
+    assert resp.status_code == 200 and "text/html" in resp.headers["content-type"]
+    assert not re.search(r"""(?:src|href)\s*=\s*["']?(?:https?:)?//""", resp.text, re.I)
+    for asset in re.findall(r"""(?:src|href)\s*=\s*["']([^"']+)["']""", resp.text):
+        got = await c.get(asset)
+        assert got.status_code == 200, asset
+        assert not re.search(r"https?://|@import", got.text)
+
+
+def test_serve_without_env_exits_2(tmp_path):
+    env = {k: v for k, v in os.environ.items() if not k.startswith("SNOW_")}
+    proc = subprocess.run([sys.executable, "-m", "digital_bridge", "serve"], cwd=tmp_path,
+                          env={**env, "PYTHONPATH": str(REPO)}, capture_output=True, text=True,
+                          timeout=30)
+    assert proc.returncode == 2
+    assert "SNOW_INSTANCE_URL" in proc.stderr
