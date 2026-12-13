@@ -1,0 +1,248 @@
+<!doctype html>
+<!-- Source for docs/images/hero.png. Rebuild with scripts/render_readme_images.sh -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The Digital Bridge</title>
+<style>
+  :root {
+    --paper: #f3f5f8; --surface: #ffffff; --rule: #dbe1e7; --rule-soft: #e9edf1;
+    --ink: #0f1b26; --label: #566573; --faint: #8a98a5;
+    --navy: #0d2236; --navy-2: #143150; --action: #1d5fa6; --action-tint: #e8f0fa;
+    --ok: #1d8049; --ok-tint: #e5f4eb; --plan: #7a8794;
+    --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    --mono: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1600px; height: 800px; }
+  body {
+    font-family: var(--font); color: var(--ink); background: var(--paper);
+    -webkit-font-smoothing: antialiased; font-variant-numeric: tabular-nums;
+  }
+  .frame { width: 1600px; height: 800px; display: flex; flex-direction: column; }
+
+  /* Header band */
+  .band {
+    background: linear-gradient(120deg, var(--navy) 0%, var(--navy-2) 100%);
+    color: #fff; padding: 40px 64px 36px; position: relative; overflow: hidden;
+  }
+  .band::after {
+    content: ""; position: absolute; right: -40px; top: -60px; width: 520px; height: 320px;
+    background:
+      repeating-linear-gradient(90deg, rgba(255,255,255,0.05) 0 1px, transparent 1px 40px),
+      repeating-linear-gradient(0deg, rgba(255,255,255,0.05) 0 1px, transparent 1px 40px);
+    transform: skewX(-18deg);
+  }
+  .eyebrow {
+    font-size: 13px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase;
+    color: #8fb6e3;
+  }
+  .title { font-size: 46px; font-weight: 700; letter-spacing: -0.02em; margin-top: 10px; }
+  .tagline { font-size: 19px; color: #c9d7e6; margin-top: 10px; max-width: 900px; line-height: 1.45; }
+  .tagline b { color: #fff; font-weight: 600; display: block; margin-top: 2px; }
+
+  /* Diagram */
+  .diagram {
+    flex: 1; display: grid; grid-template-columns: 300px 150px 1fr 150px 300px;
+    grid-template-rows: auto auto; align-content: center; align-items: start; padding: 22px 64px 22px;
+  }
+  .col-label {
+    font-size: 12px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase;
+    color: var(--label); align-self: end; padding-bottom: 12px;
+  }
+  .lbl-right { grid-column: 5; }
+  .stack { display: flex; flex-direction: column; gap: 12px; }
+
+  .card {
+    background: var(--surface); border: 1px solid var(--rule); border-radius: 10px;
+    padding: 16px 18px; box-shadow: 0 1px 2px rgba(15,27,38,0.04), 0 6px 18px rgba(15,27,38,0.05);
+  }
+  .card.planned {
+    background: transparent; border: 1.5px dashed #b8c2cc; box-shadow: none;
+  }
+  .card-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .card-name { font-size: 17px; font-weight: 650; }
+  .card.planned .card-name { color: var(--label); }
+  .card-sub { font-size: 13.5px; color: var(--label); margin-top: 5px; line-height: 1.45; }
+  .mono { font-family: var(--mono); font-size: 12.5px; }
+
+  .pill {
+    font-size: 11px; font-weight: 650; padding: 3px 9px; border-radius: 999px; white-space: nowrap;
+    letter-spacing: 0.02em;
+  }
+  .pill.live { background: var(--ok-tint); color: var(--ok); border: 1px solid #bfe0cd; }
+  .pill.plan { background: #eef1f4; color: var(--plan); border: 1px solid #d6dde3; }
+
+  /* Bridge core */
+  .core {
+    background: var(--surface); border: 1.5px solid var(--action); border-radius: 14px;
+    box-shadow: 0 2px 4px rgba(29,95,166,0.06), 0 14px 34px rgba(29,95,166,0.12);
+    overflow: hidden;
+  }
+  .core-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 20px; background: var(--action-tint); border-bottom: 1px solid #c9daf0;
+  }
+  .core-name { font-size: 18px; font-weight: 700; color: var(--action); display: flex; align-items: center; gap: 10px; }
+  .logo { width: 26px; height: 26px; }
+  .core-body { padding: 14px 18px 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .unit {
+    border: 1px solid var(--rule-soft); border-radius: 8px; padding: 11px 13px; background: #fbfcfd;
+  }
+  .unit-name { font-size: 14.5px; font-weight: 650; display: flex; align-items: center; gap: 7px; }
+  .unit-name .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+  .unit-sub { font-size: 12.5px; color: var(--label); margin-top: 4px; line-height: 1.4; }
+  .later {
+    grid-column: 1 / -1; border: 1.5px dashed #b8c2cc; border-radius: 8px; padding: 10px 13px;
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  }
+  .later-label { font-size: 12px; font-weight: 650; color: var(--plan); letter-spacing: 0.04em; text-transform: uppercase; }
+  .tag {
+    font-size: 12.5px; color: var(--label); background: #f1f4f7; border-radius: 6px; padding: 3px 8px;
+  }
+
+  /* Connectors */
+  .link { position: relative; align-self: stretch; display: flex; flex-direction: column; justify-content: center; gap: 46px; padding: 0 6px; }
+  .arrow { position: relative; }
+  .arrow svg { display: block; width: 100%; height: 14px; overflow: visible; }
+  .arrow-label {
+    font-size: 12px; color: var(--label); text-align: center; line-height: 1.35; margin-bottom: 6px;
+  }
+  .arrow-label.plan { color: var(--plan); }
+
+  /* Metrics */
+  .metrics {
+    display: flex; margin: 0 64px 34px; background: var(--surface); border: 1px solid var(--rule);
+    border-radius: 10px; overflow: hidden;
+  }
+  .metric { flex: 1; padding: 14px 20px; border-right: 1px solid var(--rule-soft); }
+  .metric:last-child { border-right: 0; }
+  .metric-val { font-size: 22px; font-weight: 700; letter-spacing: -0.01em; }
+  .metric-val.ok { color: var(--ok); }
+  .metric-name { font-size: 12.5px; color: var(--label); margin-top: 2px; }
+
+  .legend { position: absolute; right: 64px; bottom: 40px; display: flex; gap: 18px; font-size: 12.5px; color: #c9d7e6; z-index: 1; }
+  .legend span { display: flex; align-items: center; gap: 7px; }
+  .sw { width: 22px; height: 0; border-top: 2px solid #8fb6e3; }
+  .sw.dash { border-top: 2px dashed #8fb6e3; }
+</style>
+</head>
+<body>
+<div class="frame">
+  <header class="band">
+    <div class="eyebrow">Incident integration layer</div>
+    <h1 class="title">The Digital Bridge</h1>
+    <p class="tagline">Connects the systems where incidents are raised to the specialist modules that investigate them. <b>A bridge, not another ServiceNow.</b></p>
+    <div class="legend"><span><i class="sw"></i>Built and tested</span><span><i class="sw dash"></i>Planned</span></div>
+  </header>
+
+  <section class="diagram">
+    <div class="col-label">Where incidents are raised</div>
+    <div class="col-label lbl-right">Specialist modules</div>
+    <!-- Sources -->
+    <div>
+      <div class="stack">
+        <div class="card">
+          <div class="card-top"><span class="card-name">ServiceNow</span><span class="pill live">LIVE</span></div>
+          <div class="card-sub">Table API <span class="mono">/api/now/table/incident</span><br>Credentials from the environment only</div>
+        </div>
+        <div class="card planned">
+          <div class="card-top"><span class="card-name">Jira Service Management</span></div>
+          <div class="card-sub">Same adapter interface</div>
+        </div>
+        <div class="card planned">
+          <div class="card-top"><span class="card-name">PagerDuty</span></div>
+          <div class="card-sub">Same adapter interface</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Source <-> core -->
+    <div class="link">
+      <div class="arrow">
+        <div class="arrow-label">Pull new and<br>changed incidents</div>
+        <svg viewBox="0 0 138 14" preserveAspectRatio="none"><line x1="0" y1="7" x2="128" y2="7" stroke="#1d5fa6" stroke-width="2"/><path d="M126 1 L137 7 L126 13 Z" fill="#1d5fa6"/></svg>
+      </div>
+      <div class="arrow">
+        <div class="arrow-label plan">Write findings back<br>as work notes</div>
+        <svg viewBox="0 0 138 14" preserveAspectRatio="none"><line x1="10" y1="7" x2="138" y2="7" stroke="#8a98a5" stroke-width="2" stroke-dasharray="6 5"/><path d="M12 1 L1 7 L12 13 Z" fill="#8a98a5"/></svg>
+      </div>
+    </div>
+
+    <!-- Core -->
+    <div class="core">
+      <div class="core-head">
+        <span class="core-name">
+          <svg class="logo" viewBox="0 0 26 26" aria-hidden="true">
+            <rect x="0" y="0" width="26" height="26" rx="6" fill="#1d5fa6"/>
+            <path d="M4 17 Q13 6 22 17" fill="none" stroke="#fff" stroke-width="2"/>
+            <line x1="3" y1="17" x2="23" y2="17" stroke="#fff" stroke-width="2"/>
+            <line x1="9" y1="11.6" x2="9" y2="17" stroke="#fff" stroke-width="1.5"/>
+            <line x1="13" y1="10.2" x2="13" y2="17" stroke="#fff" stroke-width="1.5"/>
+            <line x1="17" y1="11.6" x2="17" y2="17" stroke="#fff" stroke-width="1.5"/>
+          </svg>
+          Digital Bridge
+        </span>
+        <span class="pill live">PHASE 1 SHIPPED</span>
+      </div>
+      <div class="core-body">
+        <div class="unit">
+          <div class="unit-name"><i class="dot"></i>Sync worker</div>
+          <div class="unit-sub">Incremental keyset paging on <span class="mono">(sys_updated_on, sys_id)</span>, no lost rows mid-sync</div>
+        </div>
+        <div class="unit">
+          <div class="unit-name"><i class="dot"></i>Resilience</div>
+          <div class="unit-sub">Circuit breaker, jittered retries and timeouts on every upstream call</div>
+        </div>
+        <div class="unit">
+          <div class="unit-name"><i class="dot"></i>Incident store</div>
+          <div class="unit-sub">SQLite in WAL mode, idempotent upserts, cursor saved only after a clean pull</div>
+        </div>
+        <div class="unit">
+          <div class="unit-name"><i class="dot"></i>Ops console</div>
+          <div class="unit-sub">Live feed and breaker state, localhost only, Host and Origin checks</div>
+        </div>
+        <div class="later">
+          <span class="later-label">Next</span>
+          <span class="tag">Module router</span><span class="tag">Work-note write-back</span><span class="tag">Outbox</span><span class="tag">MCP gateway</span><span class="tag">Approvals</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Core -> modules -->
+    <div class="link">
+      <div class="arrow">
+        <div class="arrow-label plan">Route incidents<br>over MCP</div>
+        <svg viewBox="0 0 138 14" preserveAspectRatio="none"><line x1="0" y1="7" x2="128" y2="7" stroke="#8a98a5" stroke-width="2" stroke-dasharray="6 5"/><path d="M126 1 L137 7 L126 13 Z" fill="#8a98a5"/></svg>
+      </div>
+      <div class="arrow">
+        <div class="arrow-label plan">Return triage<br>and evidence</div>
+        <svg viewBox="0 0 138 14" preserveAspectRatio="none"><line x1="10" y1="7" x2="138" y2="7" stroke="#8a98a5" stroke-width="2" stroke-dasharray="6 5"/><path d="M12 1 L1 7 L12 13 Z" fill="#8a98a5"/></svg>
+      </div>
+    </div>
+
+    <!-- Modules -->
+    <div>
+      <div class="stack">
+        <div class="card">
+          <div class="card-top"><span class="card-name">ops-bridge-mcp</span><span class="pill plan">PHASE 2</span></div>
+          <div class="card-sub">Aircraft-factory triage: plant telemetry, procedure search, guarded work orders</div>
+        </div>
+        <div class="card planned">
+          <div class="card-top"><span class="card-name">Your next module</span></div>
+          <div class="card-sub">Any MCP server that registers with the bridge</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="metrics">
+    <div class="metric"><div class="metric-val">148</div><div class="metric-name">automated tests</div></div>
+    <div class="metric"><div class="metric-val ok">7 / 7</div><div class="metric-name">live chaos drill steps passing</div></div>
+    <div class="metric"><div class="metric-val">3.11 · 3.12</div><div class="metric-name">Python versions in CI</div></div>
+    <div class="metric"><div class="metric-val">0</div><div class="metric-name">default or hard-coded credentials</div></div>
+    <div class="metric"><div class="metric-val">Offline</div><div class="metric-name">demo with a mock ServiceNow</div></div>
+  </section>
+</div>
+</body>
+</html>

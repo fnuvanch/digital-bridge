@@ -1,8 +1,24 @@
+<p align="center">
+  <img src="docs/images/hero.png" alt="The Digital Bridge: ServiceNow incidents flow into the bridge's sync worker, resilience layer, incident store and console; routing to specialist MCP modules such as ops-bridge-mcp and writing findings back are planned" width="100%">
+</p>
+
+<p align="center">
+  <a href="https://github.com/fnuvanch/digital-bridge/actions/workflows/ci.yml"><img src="https://github.com/fnuvanch/digital-bridge/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <img src="https://img.shields.io/badge/python-3.11%20%7C%203.12-3776AB" alt="Python 3.11 | 3.12">
+  <img src="https://img.shields.io/badge/tests-148%20passing-1d8049" alt="148 tests passing">
+  <img src="https://img.shields.io/badge/runs-fully%20offline-0d2236" alt="Runs fully offline">
+  <img src="https://img.shields.io/badge/status-phase%201%20of%204-1d5fa6" alt="Status: phase 1 of 4">
+</p>
+
 # The Digital Bridge
 
-The Digital Bridge connects the systems where incidents are raised (ServiceNow first) to specialist modules that can investigate them, starting with [ops-bridge-mcp](https://github.com/fnuvanch/ops-bridge-mcp). It pulls an incident, sends it to the right module, and writes what the module found back onto the ticket.
+The Digital Bridge connects the systems where incidents are raised (ServiceNow first) to specialist modules that can investigate them, starting with [ops-bridge-mcp](https://github.com/fnuvanch/ops-bridge-mcp). It pulls an incident, sends it to the right module, and writes what the module found back onto the ticket. It is a bridge, not another ServiceNow: tickets stay where your teams already work.
 
 **Status: phase 1 of 4.** This phase is the first half of that: pulling incidents from ServiceNow into a local SQLite store, and showing them in a small console. Routing to modules, write-back and the gateway are later phases and do not exist yet.
+
+![The Digital Bridge console after the first sync: seven ServiceNow incidents with priority, state, assignment group and plant link, the last sync time, fetch counts and a closed circuit breaker](docs/images/console.png)
+
+*The console right after the first sync against the bundled mock ServiceNow: 7 incidents fetched and stored, circuit breaker closed.*
 
 ## What works today
 
@@ -10,6 +26,17 @@ The Digital Bridge connects the systems where incidents are raised (ServiceNow f
 - A circuit breaker and jittered retries around every ServiceNow call. During an outage the console keeps serving what is already stored.
 - A local console (plain HTML and JS, no external assets) with an incident feed, sync status and breaker state.
 - An offline mock ServiceNow with failure injection (429, 503, latency, hard down), so the whole demo and the tests run without a ServiceNow instance.
+
+## Engineering highlights
+
+| Problem | How the bridge handles it | Where to look |
+|---|---|---|
+| Incidents change while you page through them | Keyset paging on `(sys_updated_on, sys_id)` instead of offsets, with a guard that stops if the cursor fails to advance | [`sources/servicenow.py`](digital_bridge/sources/servicenow.py) |
+| The upstream system goes down | Circuit breaker, jittered retries and timeouts; the sync cursor only moves after a clean pull | [`resilience.py`](digital_bridge/resilience.py), [`sync.py`](digital_bridge/sync.py) |
+| Re-running a sync must not duplicate data | Idempotent upserts keyed on `sys_id`; an older copy never overwrites a newer one | [`store.py`](digital_bridge/store.py) |
+| A local console is still an attack surface | Binds to 127.0.0.1, rejects unknown `Host` headers and cross-site `POST`s | [`console/app.py`](digital_bridge/console/app.py) |
+| Credentials must never leak or default | Read only from the environment, missing values fail closed, never written to audit lines | [`config.py`](digital_bridge/config.py) |
+| Proving it works end to end | 148 tests plus a live drill that starts real processes, injects an outage and checks recovery | [`tests/`](tests/), [`scripts/verify_live_stack.py`](scripts/verify_live_stack.py) |
 
 ## Run the demo
 
@@ -53,6 +80,6 @@ The drill starts real processes on free ports and prints one PASS or FAIL line p
 1. **Source and sync** (this phase): the mock ServiceNow, the adapter, the sync worker, the store, and a console incident feed.
 2. **Modules and write-back:** the registry and MCP client, the router, [ops-bridge-mcp](https://github.com/fnuvanch/ops-bridge-mcp) triage, work-note write-back with de-duplication, and the outbox.
 3. **Gateway and approvals:** the gateway MCP server, roles, pass-through module tools, and the approval queue.
-4. **Real ServiceNow and the pitch:** a seed script for a real developer instance, the full README, a screenshot or GIF, and CI badges.
+4. **Real ServiceNow:** a seed script for a personal developer instance, a run against it, and a demo GIF.
 
-The design spec and implementation plans are in `docs/superpowers/`.
+The design spec and implementation plans are in `docs/superpowers/`. The README images are rendered from HTML with `scripts/render_readme_images.sh`.
