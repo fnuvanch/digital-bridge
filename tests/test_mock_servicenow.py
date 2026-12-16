@@ -180,13 +180,13 @@ def test_default_fields_and_projection_of_bridge_field_list(three):
 def test_patch_bumps_updated_on(client, clock):
     created = client.post(TABLE, json={"short_description": "x"}).json()["result"]
     clock.now = T2
-    resp = client.patch(f"{TABLE}/{created['sys_id']}", json={"state": "6", "active": "false", "cmdb_ci": "HYD-PTU-GRN"})
+    resp = client.patch(f"{TABLE}/{created['sys_id']}", json={"state": "6", "active": "false", "cmdb_ci": "HYD-PTU-SYS1"})
     assert resp.status_code == 200
     r = resp.json()["result"]
     assert r["state"] == "6" and r["active"] == "false"
     assert r["sys_updated_on"] == snow(T2) and r["sys_created_on"] == snow(T0)
     got = client.get(f"{TABLE}/{created['sys_id']}", params={"sysparm_fields": "cmdb_ci.name,sys_updated_on"})
-    assert got.json()["result"] == {"cmdb_ci.name": "HYD-PTU-GRN", "sys_updated_on": snow(T2)}
+    assert got.json()["result"] == {"cmdb_ci.name": "HYD-PTU-SYS1", "sys_updated_on": snow(T2)}
     assert client.patch(f"{TABLE}/{'0' * 32}", json={"state": "6"}).status_code == 404
 
 

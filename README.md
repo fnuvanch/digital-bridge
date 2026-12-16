@@ -20,6 +20,8 @@ The Digital Bridge connects the systems where incidents are raised (ServiceNow f
 
 *The console right after the first sync against the bundled mock ServiceNow: 7 incidents fetched and stored, circuit breaker closed.*
 
+All incidents in the demo are fictional sample data for a made-up plant; none come from a real ServiceNow instance or company.
+
 ## What works today
 
 - A sync worker that pulls new and changed incidents through the ServiceNow Table API. Re-syncs are incremental, and a second sync of unchanged data inserts nothing.
